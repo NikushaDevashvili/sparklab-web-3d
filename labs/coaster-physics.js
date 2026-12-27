@@ -1,0 +1,25 @@
+// The physics of the marble coaster, without graphics. 1 unit is 10 cm. A solid glass ball rolls without slipping: 2/7 of its motion energy is spinning.
+// path({ x, h0, h1, h2, low, R }) → the way of the marble's centre.  ride(path) → step(seconds) moves it by the real forces: weight, rolling and a little rubbing.
+export const G = 98.1, RUB = .009, BALL = .32; // gravity in units per s², rolling resistance, radius of the marble (a glass ball 6.4 cm wide weighs 340 g, a steel one 1070 g)
+const wave = (a, b, u) => a + (b - a) * (1 - Math.cos(Math.PI * u)) / 2;
+export function path({ x, h0, h1, h2, low = LOW, R = 0, end = 1.1, shift = .62 }) { // x: start, first valley, hill, foot of the loop, hill, valley, end
+  const P = [], put = (X, Y, Z, loop) => P.push([X, Y, Z, loop]), leg = (a, b, ya, yb, za, zb, n) => { for (let i = 0; i < n; i++) { const u = i / n; put(a + (b - a) * u, wave(ya, yb, u), za + (zb - za) * u, 0); } }, z = R > .02 ? shift * Math.min(1, R) / 2 : 0;
+  leg(x[0] - .7, x[0], h0, h0, 0, 0, 8); leg(x[0], x[1], h0, low, 0, 0, 90); leg(x[1], x[2], low, h1, 0, 0, 80); leg(x[2], x[3], h1, low, 0, -z, 90);
+  if (R > .02) for (let i = 0; i < 260; i++) { const a = i / 260 * 2 * Math.PI; put(x[3] + Math.sin(a) * R, low + R - Math.cos(a) * R, -z + 2 * z * i / 260, 1); }
+  leg(x[3], x[4], low, h2, z, 0, 80); leg(x[4], x[5], h2, low, 0, 0, 80); leg(x[5], x[6], low, end, 0, 0, 40); put(x[6], end, 0, 0);
+  const n = P.length, s = new Float64Array(n), t = [], c = new Float64Array(n); for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]);
+  for (let i = 0; i < n; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; t.push([(b[0] - a[0]) / l, (b[1] - a[1]) / l]); if (P[i][3]) c[i] = 1 / R; } for (let i = 1; i < n - 1; i++) if (!P[i][3]) { const [ax, ay] = t[i - 1], [bx, by] = t[i + 1]; c[i] = Math.atan2(ax * by - ay * bx, ax * bx + ay * by) / (s[i + 1] - s[i - 1] || 1); } /* how strongly the track bends: up in the valleys (+), down on the hills (-) */
+  let hint = 0; const at = (d, o = {}) => { d = Math.max(0, Math.min(s[n - 1], d)); let i = hint; if (s[i] > d) i = 0; while (i < n - 2 && s[i + 1] < d) i++; hint = i; const u = (d - s[i]) / (s[i + 1] - s[i] || 1), A = P[i], B = P[i + 1]; o.x = A[0] + (B[0] - A[0]) * u; o.y = A[1] + (B[1] - A[1]) * u; o.z = A[2] + (B[2] - A[2]) * u; const tx = t[i][0] + (t[i + 1][0] - t[i][0]) * u, ty = t[i][1] + (t[i + 1][1] - t[i][1]) * u, l = Math.hypot(tx, ty) || 1; o.tx = tx / l; o.ty = ty / l; o.loop = !!A[3]; o.bend = c[i]; return o; };
+  return { P, s, long: s[n - 1], at, begin: .35, R, low, h0, top: low + 2 * R };
+}
+export function ride(way) {
+  const o = way.at(way.begin), E0 = G * (o.y - way.low), r = { d: way.begin, v: 0, x: o.x, y: o.y, z: o.z, tx: 1, ty: 0, state: 'roll', turned: false, time: 0, fast: 0, spin: 0, looped: false, vx: 0, vy: 0, vz: 0, heat: 0, high: E0, move: 0, E0, peak: 0 }, q = {}; r.v = 1.2; // a tiny push off the edge
+  r.step = dt => { let left = dt; while (left > 1e-9 && r.state !== 'end') { const h = Math.min(left, .0005); left -= h; r.time += h;
+      if (r.state === 'roll') { way.at(r.d, q); const push = G * q.tx + r.v * r.v * q.bend; /* how hard track and marble press together. On the hills a holding rail keeps the marble down; the loop has none */ if (q.loop && push < 0) { r.state = 'fly'; r.vx = q.tx * r.v; r.vy = q.ty * r.v; r.vz = 3.2; continue; } const a = -5 / 7 * G * q.ty - Math.sign(r.v) * RUB * Math.abs(push); const was = r.v; r.v += a * h; if (was > 0 && r.v <= 0) { r.turned = true; r.peak = q.y; } r.d += r.v * h; if (r.d > way.long) { r.d = way.long; r.state = 'end'; } if (r.d < 0) { r.d = 0; r.v = Math.abs(r.v) * .2; } if (q.loop && r.d > 0 && q.tx > .9 && r.v > 0 && q.y < way.low + way.R * .3 && r.halfway) r.looped = true; if (q.loop && q.tx < -.9) r.halfway = true; r.spin += r.v * h / BALL; }
+      else { r.vy -= G * h; r.x += r.vx * h; r.y += r.vy * h; r.z += r.vz * h; if (r.y < BALL && r.vy < 0) { r.y = BALL; r.vy *= -.42; r.vx *= .72; r.vz *= .6; if (Math.abs(r.vy) < 2) r.vy = 0; } r.spin += r.vx * h / BALL; } }
+    if (r.state !== 'fly') { way.at(r.d, q); Object.assign(r, { x: q.x, y: q.y, z: q.z, tx: q.tx, ty: q.ty, loop: q.loop }); }
+    const sp = r.state === 'fly' ? Math.hypot(r.vx, r.vy) : Math.abs(r.v); r.speed = sp; r.fast = Math.max(r.fast, sp); r.high = G * Math.max(0, r.y - way.low); r.move = .7 * sp * sp; r.heat = Math.max(0, E0 - r.high - r.move); return r; };
+  return r.step(0);
+}
+export function test(o) { const p = path(o), r = ride(p); while (r.time < 12 && r.state === 'roll' && !r.turned) r.step(.004); return { end: r.state === 'end', looped: r.looped, fell: r.state === 'fly', back: r.turned, time: r.time, fast: r.fast / 10, peak: r.peak, heat: r.heat / r.E0 }; }
+export const LOW = .75, cm = y => Math.round((y - LOW) * 10), up = c => LOW + c / 10, mps = v => (Math.round(v) / 10).toFixed(1); // units per second to metres per second

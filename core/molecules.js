@@ -1,0 +1,35 @@
+// A molecule film: atoms move between key positions, bonds appear and vanish, a caption explains each moment.
+//   { atoms: ['O','H',…], keys: [[time, [[x,y,z],…]],…], bonds: [[from, to, start, end, double?],…], captions: [[time, text],…], bubble?: [atomA, atomB, time], extras: 'H2O2' }
+import * as T from 'three';
+import { V, clamp, ease, calm } from './util.js';
+import { lang } from './i18n.js';
+import { paint, print, write } from './kit.js';
+const NAMES = { O: 'Oxygen', H: 'Hydrogen', I: 'Iodide, the catalyst', Na: 'Sodium', Ac: 'Acetate', Pa: 'Paper', Bl: 'Blue dye', Pk: 'Pink dye', I2: 'Iodine', VC: 'Vitamin C', St: 'Starch', Sb: 'Iodine in starch', P: 'Plus charge', E: 'Minus charge' };
+const LOOK = { O: ['#d4141f', .58, '#fff'], H: ['#fdfaf4', .36, '#2b1b12'], I: ['#7a22c9', 1.1, '#fff'], Na: ['#f5a623', .52, '#2b1b12', 'Na⁺'], Ac: ['#17808f', .74, '#fff', 'Ac⁻'], Pa: ['#efe2c6', .62, '#6b5a3c', 'paper'], Bl: ['#1479ea', .62, '#fff', 'blue'], Pk: ['#ff3f93', .62, '#fff', 'pink'], I2: ['#8a3a12', .6, '#fff', 'I₂'], VC: ['#ff9a1f', .74, '#3a1d0a', 'vit C'], St: ['#f3ead6', .5, '#7a6a4c', ' '], Sb: ['#10144f', .56, '#fff', 'I₂'], P: ['#d3101f', .82, '#fff', '+'], E: ['#1660d8', .58, '#fff', '−'] }, ball = new T.SphereGeometry(1, 56, 40), skin = {}, tag = {}, stick = new T.CylinderGeometry(.13, .13, 1, 20);
+export const peroxide = (x, y, a = 0) => { const c = Math.cos(a), s = Math.sin(a), f = (u, v, w) => [x + u * c - v * s, y + u * s + v * c, w]; return [f(-.52, 0, 0), f(.52, 0, 0), f(-.85, .72, .25), f(.85, .72, -.25)]; };
+export const water = (x, y) => ({ o: [x, y, 0], h: [[x - .58, y + .48, .1], [x + .58, y + .48, .1]] });
+export function createFilm(stage, film) {
+  const s = new T.Scene(), cam = new T.PerspectiveCamera(30, 1, .1, 160), a = V(), b = V(), up = V(0, 1, 0); s.environment = stage.scene.environment; s.environmentIntensity = 1.2; s.add(stage.makeSky([.26, .80, .95], 5)); const d = new T.DirectionalLight('#ffe9c8', 3.4); d.position.set(-6, 7, 8); s.add(d);
+  for (const k in LOOK) if (!skin[k] || tag.now !== lang.id) { skin[k] ||= paint(LOOK[k][0], { roughness: .18, clearcoat: 1, clearcoatRoughness: .05 }); tag[k] = new T.SpriteMaterial({ depthWrite: false, toneMapped: false, map: print(128, 128, g => { g.textAlign = 'center'; g.textBaseline = 'middle'; write(g, LOOK[k][3] || (k === 'I' ? 'I⁻' : k), 64, 70, LOOK[k][3] ? (LOOK[k][3].length > 3 ? 42 : LOOK[k][3].length < 2 ? 120 : 62) : 84, LOOK[k][2], 118); }) }); }
+  tag.now = lang.id; const atoms = film.atoms.map(k => { const g = new T.Group(), m = new T.Mesh(ball, skin[k]), t = new T.Sprite(tag[k]); m.scale.setScalar(LOOK[k][1]); t.scale.setScalar(LOOK[k][1] * 1.3); g.add(m, t); g.userData = { t, r: LOOK[k][1] }; s.add(g); return g; });
+  const wood = paint('#e9dcc6', { roughness: .3, clearcoat: .6 }), bonds = film.bonds.map(q => { const g = new T.Group(); for (let i = 0; i < (q[4] || 1); i++) { const m = new T.Mesh(stick, wood); m.position.x = q[4] ? (i ? .17 : -.17) : 0; g.add(m); } s.add(g); return g; });
+  const badges = (film.badges || []).map(([i, text, from, to]) => { const t = new T.Sprite(new T.SpriteMaterial({ depthTest: false, toneMapped: false, map: print(128, 128, g => { g.fillStyle = '#ffc93d'; g.beginPath(); g.arc(64, 64, 46, 0, 7); g.fill(); g.textAlign = 'center'; g.textBaseline = 'middle'; write(g, text, 64, 69, 80, '#2b1b12'); }) })); t.scale.setScalar(.55); s.add(t); return { t, i, from, to }; });
+  const bub = film.bubble && new T.Mesh(new T.SphereGeometry(1.4, 56, 40), new T.MeshPhysicalMaterial({ color: '#fff', roughness: 0, transparent: true, opacity: .16, iridescence: 1, iridescenceIOR: 1.4, clearcoat: 1, envMapIntensity: 2, depthWrite: false })); if (bub) s.add(bub);
+  const shape = film.extras === 'H2O' ? { k: ['O', 'H', 'H'], p: [[0, 0, 0], [-.58, .48, .1], [.58, .48, .1]] } : { k: ['O', 'O', 'H', 'H'], p: peroxide(0, 0) };
+  const drift = Array.from({ length: film.extras === 'none' ? 0 : 12 }, (_, i) => { const g = new T.Group(), f = k => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5; return v - Math.floor(v); }; shape.k.forEach((k, j) => { const m = new T.Mesh(ball, skin[k]); m.scale.setScalar(LOOK[k][1]); m.position.set(...shape.p[j]); g.add(m); }); g.scale.setScalar(.5); g.position.set((i + f(1)) / 16 * 30 - 15, f(2) * 13 - 5.5, -9 - f(3) * 11); g.rotation.set(i, i * 2, i * 3); s.add(g); return g; });
+  const halo = new T.SpriteMaterial({ depthWrite: false, depthTest: false, toneMapped: false, transparent: true, map: print(256, 256, g => { const r = g.createRadialGradient(128, 128, 74, 128, 128, 126); r.addColorStop(0, '#ffffff00'); r.addColorStop(.28, '#fffbe0ff'); r.addColorStop(.5, '#ffe27aff'); r.addColorStop(1, '#ffd24a00'); g.fillStyle = r; g.fillRect(0, 0, 256, 256); }) }), rings = atoms.map(() => { const h = new T.Sprite(halo); h.renderOrder = -1; h.visible = false; s.add(h); return h; }); // a glow behind the balls that the words are about
+  let mt = 0; const K = film.keys, end = K.at(-1)[0];
+  const F = {
+    get at() { return mt; }, set at(v) { mt = v; }, end, camera: cam, tip: 'Press a ball to see its name.', things: () => atoms.map((g, i) => ({ mesh: g.children[0], name: NAMES[film.atoms[i]] })),
+    tick(dt, t, hold) {
+      if (!hold) mt += dt * .8; if (mt > end + .6) mt = 0; let i = 0; while (i < K.length - 2 && K[i + 1][0] < mt) i++; const A = K[i], B = K[i + 1], u = ease(clamp((mt - A[0]) / (B[0] - A[0]), 0, 1));
+      cam.aspect = stage.vw / stage.vh; cam.updateProjectionMatrix(); cam.position.set(Math.sin(stage.view.th) * 6, 1.2, 6.4 / Math.tan(15 * Math.PI / 180) * Math.max(1, 1.2 / cam.aspect)); cam.lookAt(-.6, 1, 0);
+      atoms.forEach((g, k) => { a.fromArray(A[1][k]).lerp(b.fromArray(B[1][k]), u); if (!calm) a.y += Math.sin(t * 2 + k * .4) * .05; g.position.copy(a); g.userData.t.position.copy(cam.position).sub(a).normalize().multiplyScalar(g.userData.r * 1.05); });
+      halo.opacity = calm ? .9 : .72 + .28 * Math.sin(t * 4); rings.forEach((h, k) => { h.visible = !!F.focus?.includes(k); if (h.visible) { h.position.copy(atoms[k].position); h.scale.setScalar(atoms[k].userData.r * 3.5); } });
+      film.bonds.forEach((q, k) => { const g = bonds[k], w = clamp((mt - q[2]) / .35, 0, 1) * clamp((q[3] - mt) / .35, 0, 1); g.visible = w > .02; if (!g.visible) return; a.copy(atoms[q[0]].position); b.copy(atoms[q[1]].position); g.position.copy(a).add(b).multiplyScalar(.5); const v = b.sub(a), l = v.length(); g.quaternion.setFromUnitVectors(up, v.normalize()); g.scale.set(w, l, w); });
+      for (const q of badges) { q.t.visible = mt >= q.from && mt < q.to; q.t.position.copy(atoms[q.i].position).add(b.set(.62, -.5, 1)); }
+      if (bub) { const [p, q, at] = film.bubble, w = clamp((mt - at) / .8, 0, 1); bub.visible = w > 0; bub.scale.setScalar(ease(w) || .001); bub.position.copy(atoms[p].position).add(atoms[q].position).multiplyScalar(.5); }
+      drift.forEach(g => { if (calm) return; g.rotation.x += dt * .2; g.rotation.y += dt * .3; g.position.x += dt * .25; if (g.position.x > 13) g.position.x = -13; });
+    }, draw() { stage.draw(s, cam); }
+  }; return F;
+}

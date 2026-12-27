@@ -1,0 +1,13 @@
+// What nearly every newer lab needs: one movable stage with named sub-scenes, places in its own units, sparks, and the two layouts (wide and phone).
+import * as T from 'three';
+import { V } from './util.js';
+import { mesh, box } from './kit.js';
+import { createBlaze } from './blaze.js';
+export function makeSet(c, names, { tall = 6.6, wide = 14.9, lift = 3, ptall = 6.1, pwide = 6.4, plift = 2.45, bounds = [9.8, 5.9, 3.05], shift = -1.2, small = .60, big = [1, 6.7, .1, -.62], phone = [.28, 2.4, 8.2, -.45], sparks = 160 } = {}) {
+  const B = new T.Group(), G = {}, W = V(), L = V(), fx = createBlaze(c.group, c.stage, { flames: 1, sparks, puffs: 30, drops: 10 }); c.group.add(B); for (const n of names) B.add(G[n] = new T.Group()); const g0 = mesh(box(bounds[0], bounds[1], .5), new T.MeshBasicMaterial({ visible: false }), 0, bounds[2], 0, B); g0.castShadow = false;
+  const K = { B, G, fx, sc: 1, now: '', show(...k) { K.now = k[0]; for (const n of names) G[n].visible = k.includes(n); }, wx: v => B.position.x + v * K.sc, un: p => [(p.x - B.position.x) / K.sc, (p.y - B.position.y) / K.sc], mw: (x, y, z = .4) => B.localToWorld(W.set(x, y, z)), look: (x, y, z = .4) => B.localToWorld(L.set(x, y, z)), at(it, x, y, z, free = true) { it.home.set(K.wx(x), y * K.sc, z * K.sc); if (free) it.pos.copy(it.home); }, spark(x, y, z, n = 60, v = 3, hex = '#ffd34d') { K.mw(x, y, z); fx.spark(W.x, W.y, W.z, n, v, hex); }, puff(x, y, z, n = 8, size = .5, up = .6, hex = '#ffffff', spread = .3) { K.mw(x, y, z); fx.steam(W.x, W.y, W.z, n, size * K.sc, up, hex, spread); },
+    target: (x, top, o = {}) => ({ x: K.wx(x), z: 0, top: top * K.sc, r: 1.2, bottom: () => .3 * K.sc, place: true, ...o }), layout(n) { K.sc = n ? small : 1; B.scale.setScalar(K.sc); B.position.set(n ? 0 : shift, 0, 0); const O = {}, I = c.hands.items; for (const k in I) { I[k].model.scale.setScalar(K.sc); I[k].hit.scale.setScalar(K.sc); O[k] = [0, .3, 0]; } return { items: O, elephant: n ? phone : big, frame: { tall: n ? ptall : tall, wide: n ? pwide : wide, lift: n ? plift : lift, z: 0 } }; }, dim(f, v) { c.stage.dim += (v - c.stage.dim) * (1 - Math.exp(-3 * f)); } };
+  c.set = K; return K;
+}
+export const asSet = (c, B, sc = () => 1) => c.set = { B, get sc() { return sc(); }, un: p => [(p.x - B.position.x) / sc(), (p.y - B.position.y) / sc()], at(it, x, y, z) { it.home.set(B.position.x + x * sc(), B.position.y + y * sc(), z * sc()); it.pos.copy(it.home); }, target: (x, top, o = {}) => ({ x: B.position.x + x * sc(), z: 0, top: B.position.y + top * sc(), r: 1.2, bottom: () => .3, ...o }) }; // for older experiments that place their own group B
+export const shuffle = a => [...a].sort(() => Math.random() - .5), pickOne = L => L[Math.floor(Math.random() * L.length)];

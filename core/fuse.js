@@ -1,0 +1,6 @@
+// Melts a group of simple coloured meshes into one mesh: one drawing call instead of many. Colours go into the corners, emissive is lost.
+import * as T from 'three';
+export function fuse(g, o = {}) {
+  g.updateMatrixWorld(true); const inv = g.matrixWorld.clone().invert(), P = [], N = [], C = [], I = []; let n = 0; g.traverse(m => { if (!m.isMesh) return; const q = m.geometry.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld)), p = q.attributes.position, k = q.attributes.normal, c = m.material.color; for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(k.getX(i), k.getY(i), k.getZ(i)); C.push(c.r, c.g, c.b); } const x = q.index; if (x) for (let i = 0; i < x.count; i++) I.push(x.getX(i) + n); else for (let i = 0; i < p.count; i++) I.push(i + n); n += p.count; q.dispose(); });
+  const G = new T.BufferGeometry(); G.setAttribute('position', new T.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); G.setAttribute('color', new T.Float32BufferAttribute(C, 3)); G.setIndex(I); const M = new T.Mesh(G, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: .25, clearcoat: 1, ...o })); M.castShadow = M.receiveShadow = true; const out = new T.Group(); out.add(M); out.userData = { ...g.userData }; return out;
+}
